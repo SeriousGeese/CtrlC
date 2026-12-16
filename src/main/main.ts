@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, clipboard, Menu, nativeImage, dialog, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, clipboard, Menu, nativeImage, dialog, shell, powerMonitor } from 'electron';
 import { execFileSync } from 'node:child_process';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
@@ -428,8 +428,18 @@ if (!isTeardown) void app.whenReady().then(async () => {
   mainWindow = createPopupWindow();
 
   // Clipboard capture
-  clipboardCapture = new ClipboardCapture(config);
+  // Every capture is pushed to the popup so an open list never goes stale.
+  clipboardCapture = new ClipboardCapture(config, () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('clips:changed');
+    }
+  });
   clipboardCapture.start();
+
+  // Sleep/wake is where capture falls behind (stalled timers, a dead Wayland
+  // watcher) — resync as soon as the machine is back.
+  powerMonitor.on('resume', () => clipboardCapture?.handleResume());
+  powerMonitor.on('unlock-screen', () => clipboardCapture?.handleResume());
 
   // Settings + About
   settingsManager = new SettingsManager();
@@ -463,10 +473,21 @@ if (!isTeardown) void app.whenReady().then(async () => {
   // Show the popup, then (for pointer-anchored modes on KDE Wayland) ask
   // KWin to correct the placement — Electron's cursor position is stale
   // under XWayland whenever the mouse is over a native Wayland window.
-  const showPopup = (x: number, y: number): void => {
+  const showPopup = async (x: number, y: number): Promise<void> => {
     // Remember the paste target before the popup steals focus (win32 no-op
     // elsewhere; on KDE the KWin helper tracks this continuously)
     captureForegroundWindow();
+    // Sync the history with the real clipboard before the list is shown: the
+    // background capture can be behind (throttled timers, sleep/wake), which
+    // used to open the popup one copy stale. Bounded so a slow clipboard
+    // owner can't hold the popup back; a late capture still reaches the open
+    // popup via 'clips:changed'.
+    if (clipboardCapture) {
+      await Promise.race([
+        clipboardCapture.captureNow().catch(() => {}),
+        new Promise<void>((resolve) => setTimeout(resolve, 300)),
+      ]);
+    }
     popupManager?.showAt(x, y);
     if (config.popupPosition === 'mouse') {
       void placePopupAtCursor();
@@ -479,7 +500,7 @@ if (!isTeardown) void app.whenReady().then(async () => {
 
   // Wire up hotkey → popup
   hotkeyManager.on('hotkey-pressed', (x: number, y: number) => {
-    showPopup(x, y);
+    void showPopup(x, y);
   });
 
   // If Electron's native global shortcut failed to register (always the case
@@ -513,7 +534,7 @@ if (!isTeardown) void app.whenReady().then(async () => {
   // Wire up tray actions (tray emits placeholder coords; compute real ones)
   trayManager.on('show-popup', () => {
     const { x, y } = computePopupPosition(config.popupPosition);
-    showPopup(x, y);
+    void showPopup(x, y);
   });
   trayManager.on('settings', () => {
     settingsManager?.show();

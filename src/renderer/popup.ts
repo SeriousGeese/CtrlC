@@ -91,11 +91,42 @@ function applyFilter(): void {
 }
 
 // Load and render clips (respects the active search filter)
+// Several reloads can be in flight at once (popup shown + a capture landing);
+// only the newest request may render, or a slow older reply would put a
+// stale list back on screen.
+let loadSeq = 0;
 async function loadClips(): Promise<void> {
+  const seq = ++loadSeq;
   const rawClips = await window.ctrlc.getRecentClips();
+  if (seq !== loadSeq) return;
   clips = rawClips;
   applyFilter();
   renderClips();
+}
+
+/** Reset to a fresh view and reload — runs every time the popup opens. */
+function resetForShow(): void {
+  searchInput.value = '';
+  selectedIndex = -1;
+  hideContextMenu();
+  closeEditor();
+  void refreshConfig(); // settings may have changed while hidden
+  // Reset the scroll to the top after the list re-renders — otherwise
+  // Chromium's scroll anchoring restores wherever the user last scrolled.
+  void loadClips().then(() => { clipList.scrollTop = 0; });
+  searchInput.focus();
+}
+
+/** The history changed while the popup may be open: reload in place, keeping
+ *  the search text and the selected clip (by id — its index may have moved). */
+async function refreshInPlace(): Promise<void> {
+  if (document.visibilityState === 'hidden') return; // next open reloads anyway
+  const selectedId = selectedIndex >= 0 ? filteredClips[selectedIndex]?.id : undefined;
+  await loadClips();
+  if (selectedId !== undefined) {
+    selectedIndex = filteredClips.findIndex(c => c.id === selectedId);
+    renderClips();
+  }
 }
 
 /** Delete the clip at the given filtered index; selection moves to the next
@@ -216,18 +247,13 @@ function setupEventListeners(): void {
   // reload the clip list every time it becomes visible — otherwise the user
   // only ever sees the clips that existed when the app started.
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
-      searchInput.value = '';
-      selectedIndex = -1;
-      hideContextMenu();
-      closeEditor();
-      void refreshConfig(); // settings may have changed while hidden
-      // Reset the scroll to the top after the list re-renders — otherwise
-      // Chromium's scroll anchoring restores wherever the user last scrolled.
-      void loadClips().then(() => { clipList.scrollTop = 0; });
-      searchInput.focus();
-    }
+    if (document.visibilityState === 'visible') resetForShow();
   });
+  // visibilitychange alone is not dependable for a hidden/shown window (it
+  // can be missed after sleep/wake on macOS and Linux), so main also tells us
+  // explicitly on every show, and whenever a new clip is captured.
+  window.ctrlc.onPopupShown?.(resetForShow);
+  window.ctrlc.onClipsChanged?.(() => void refreshInPlace());
 
   // Search filtering
   searchInput.addEventListener('input', () => {

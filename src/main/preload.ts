@@ -28,11 +28,17 @@ contextBridge.exposeInMainWorld('ctrlc', {
   pasteClip: (id: string, plain?: boolean) => ipcRenderer.invoke('clips:paste', id, plain === true),
   capture: () => ipcRenderer.invoke('clips:capture'),
   clearHistory: () => ipcRenderer.invoke('clips:clear'),
+  onClipsChanged: (cb: () => void): void => {
+    ipcRenderer.on('clips:changed', () => cb());
+  },
 
   // Popup
   showPopup: (x: number, y: number) =>
     ipcRenderer.invoke('popup:show', x, y),
   closePopup: () => ipcRenderer.invoke('popup:close'),
+  onPopupShown: (cb: () => void): void => {
+    ipcRenderer.on('popup:shown', () => cb());
+  },
 
   // Windows
   openSettings: () => ipcRenderer.invoke('settings:open'),
@@ -61,6 +67,8 @@ declare global {
       pasteClip: (id: string, plain?: boolean) => Promise<boolean>;
       capture: () => Promise<boolean>;
       clearHistory: () => Promise<boolean>;
+      onClipsChanged: (cb: () => void) => void;
+      onPopupShown: (cb: () => void) => void;
       showPopup: (x: number, y: number) => Promise<void>;
       closePopup: () => Promise<void>;
       openSettings: () => Promise<void>;

@@ -17,9 +17,21 @@ export class ClipboardCapture {
   private lastClipHash = '';
   private captureTimeout: NodeJS.Timeout | null = null;
   private waylandWatcher: ChildProcess | null = null;
+  private watcherStartedAt = 0;
+  private watcherQuickExits = 0;
+  private watcherRestartTimer: NodeJS.Timeout | null = null;
+  // Captures run one at a time so captureNow() can't return while an earlier
+  // read of the same content is still being written to the DB.
+  private queue: Promise<void> = Promise.resolve();
+  private onChange: () => void;
 
-  constructor(config: AppConfig) {
+  /**
+   * @param onChange called after the history changed because of a capture
+   *   (new clip inserted, or an existing one bumped to the top).
+   */
+  constructor(config: AppConfig, onChange: () => void = () => {}) {
     this.config = config;
+    this.onChange = onChange;
   }
 
   /**
@@ -50,6 +62,10 @@ export class ClipboardCapture {
       clearTimeout(this.captureTimeout);
       this.captureTimeout = null;
     }
+    if (this.watcherRestartTimer) {
+      clearTimeout(this.watcherRestartTimer);
+      this.watcherRestartTimer = null;
+    }
     if (this.waylandWatcher) {
       this.waylandWatcher.kill();
       this.waylandWatcher = null;
@@ -60,7 +76,43 @@ export class ClipboardCapture {
    * Manually trigger a clipboard capture (e.g., from tray menu "Copy Last").
    */
   captureCurrent(): void {
-    void this.processClipboard();
+    void this.captureNow();
+  }
+
+  /**
+   * Read the clipboard right now and resolve once the result is in the DB.
+   *
+   * The background loop can lag behind the real clipboard: polling timers in
+   * a windowless app are throttled (macOS App Nap) or stall across
+   * sleep/wake, and the Wayland watcher can die. The popup calls this before
+   * it shows so the list never opens one copy behind.
+   */
+  captureNow(): Promise<void> {
+    return this.enqueue(() =>
+      this.waylandWatcher ? this.processWaylandClipboard() : this.processClipboard(),
+    );
+  }
+
+  /**
+   * Call after the system resumes from sleep: the wl-paste watcher's
+   * compositor connection may not have survived, and nothing tells us when
+   * it goes quiet, so replace it; then catch up on whatever was copied.
+   */
+  handleResume(): void {
+    if (!this.isCapturing) return;
+    if (this.waylandWatcher) {
+      const old = this.waylandWatcher;
+      this.waylandWatcher = null; // marks the exit below as intentional
+      old.kill();
+      if (!this.startWaylandWatcher()) this.startPolling();
+    }
+    void this.captureNow();
+  }
+
+  private enqueue(task: () => Promise<void>): Promise<void> {
+    const run = this.queue.then(task, task);
+    this.queue = run.catch(() => {});
+    return run;
   }
 
   /**
@@ -110,24 +162,41 @@ export class ClipboardCapture {
       { stdio: ['ignore', 'pipe', 'ignore'] },
     );
     watcher.stdout.on('data', () => {
-      void this.processWaylandClipboard();
+      void this.enqueue(() => this.processWaylandClipboard());
     });
     watcher.on('error', (err) => {
       console.error('[ClipboardCapture] wl-paste watcher error:', err);
     });
     watcher.on('exit', (code) => {
+      // Replaced (handleResume) or stopped on purpose — nothing to recover.
+      if (this.waylandWatcher !== watcher) return;
       this.waylandWatcher = null;
-      if (this.isCapturing) {
+      if (!this.isCapturing) return;
+
+      // Polling can't see the Wayland clipboard unless our window has focus,
+      // so it is a last resort: restart the watcher, and only give up after
+      // it keeps dying straight away.
+      const quick = Date.now() - this.watcherStartedAt < 5000;
+      this.watcherQuickExits = quick ? this.watcherQuickExits + 1 : 0;
+      if (this.watcherQuickExits >= 3) {
         // Start the fallback before logging: a throwing console.warn (dead
         // stdout) must not leave capture stopped.
         this.startPolling();
         console.warn(
-          `[ClipboardCapture] wl-paste watcher exited (code ${code}) — falling back to polling.`,
+          `[ClipboardCapture] wl-paste watcher keeps exiting (code ${code}) — falling back to polling.`,
         );
+        return;
       }
+      this.watcherRestartTimer = setTimeout(() => {
+        this.watcherRestartTimer = null;
+        if (!this.isCapturing || this.waylandWatcher) return;
+        if (!this.startWaylandWatcher()) this.startPolling();
+      }, 1000);
+      console.warn(`[ClipboardCapture] wl-paste watcher exited (code ${code}) — restarting.`);
     });
 
     this.waylandWatcher = watcher;
+    this.watcherStartedAt = Date.now();
     console.log('[ClipboardCapture] Watching Wayland clipboard via wl-paste');
     return true;
   }
@@ -204,11 +273,12 @@ export class ClipboardCapture {
    * Poll clipboard at intervals (Wayland fallback).
    */
   private startPolling(): void {
+    if (this.captureTimeout) return; // already polling
     const pollInterval = this.config.historyDepth > 0 ? 1000 : 5000; // Faster if history enabled
 
     const poll = () => {
       if (!this.isCapturing) return;
-      void this.processClipboard();
+      void this.enqueue(() => this.processClipboard());
       this.captureTimeout = setTimeout(poll, pollInterval);
     };
 
@@ -285,10 +355,17 @@ export class ClipboardCapture {
     // Re-copied content bumps the existing clip to the top of the history
     // instead of creating a duplicate or being silently swallowed.
     const bumped = await touchClipByHash(hash);
-    if (bumped) return;
+    if (!bumped) {
+      // Save to database
+      await insertClip(content, clipType, source, plainText || undefined);
+    }
 
-    // Save to database
-    await insertClip(content, clipType, source, plainText || undefined);
+    // Tell the UI — an open popup would otherwise keep showing the old list.
+    try {
+      this.onChange();
+    } catch (err) {
+      console.error('[ClipboardCapture] onChange handler failed:', err);
+    }
   }
 
   /**
