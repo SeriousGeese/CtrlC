@@ -47,6 +47,27 @@ cp -rf source dest          # NOT: cp -r source dest
 - `apt-get` - use `-y` flag
 - `brew` - use `HOMEBREW_NO_AUTO_UPDATE=1` env var
 
+## Checks
+
+CI (`.github/workflows/ci.yml`) runs these on every pull request, in this order:
+
+```bash
+npm run lint        # eslint . --max-warnings 0: a warning fails
+npm run typecheck
+npm run build
+npm test            # after the build: the *.compiled tests load dist/
+```
+
+- **Lint config:** `eslint.config.js`. Each rule there has a comment that says why; give one to any
+  rule you add, turn off or disable in a file. An unused name is an error; a leading underscore
+  marks one that is unused on purpose. To see warnings without failing, run `npx eslint .`.
+- **Test files and lint:** `tsconfig.json` leaves the tests out so the build does not emit them.
+  `tsconfig.eslint.json` adds them for ESLint. A new folder of TypeScript goes into its `include`.
+- **TypeScript stays on 5.** TypeScript 6 refuses `tsconfig.json`'s `moduleResolution: node`, and
+  moving off it changes how the build resolves modules (CtrlC-lqw). Lift the hold when the build,
+  tests and lint pass on 6. TypeScript 7 also waits for typescript-eslint, whose peer range stops
+  below 6.1.
+
 ## Releasing
 
 The Build & Release workflow (`.github/workflows/release.yml`) starts on a pushed `v*` tag, or by

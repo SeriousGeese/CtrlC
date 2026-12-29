@@ -21,7 +21,7 @@
 // spawned via Start-Process -Verb RunAs. The user will see a UAC prompt
 // for each paste into an admin window.
 
-import { spawn, ChildProcess, execFile } from 'node:child_process';
+import { spawn, ChildProcess } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -137,6 +137,7 @@ export function ensureWinPasteHelper(dataDir: string): void {
       console.warn('[WinPaste] helper failed to start:', err.message);
       helper = null;
     });
+    // eslint-disable-next-line no-console -- status line, kept on stdout (CtrlC-v1j)
     console.log('[WinPaste] persistent paste helper started');
   } catch (err) {
     console.warn('[WinPaste] could not start helper:', (err as Error).message);

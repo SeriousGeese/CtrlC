@@ -196,7 +196,6 @@ describe('DB module', () => {
       // Insert a clip that's way in the past
       const clip = await insertClip('old clip', 'text');
       // Manually backdate it
-      const db = (await import('sqlite')).default as any;
       const cutcDb = (await import('sqlite3')).default as any;
       const testDb = await (await import('sqlite')).open({
         filename: dbFile,

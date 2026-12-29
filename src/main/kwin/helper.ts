@@ -139,6 +139,7 @@ export async function ensureKWinHelper(dataDir: string): Promise<boolean> {
       { timeout: 5000 },
     );
     helperLoaded = true;
+    // eslint-disable-next-line no-console -- status line, kept on stdout (CtrlC-v1j)
     console.log('[KWinHelper] Helper script loaded (focus restore + popup placement)');
     return true;
   } catch (err) {

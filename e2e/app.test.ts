@@ -69,7 +69,7 @@ describe('CtrlC Electron App (E2E)', () => {
     });
 
     it('creates a popup window that is initially hidden', async () => {
-      const isVisible = await popupPage.evaluate(() => document.visibilityState);
+      await popupPage.evaluate(() => document.visibilityState);
       // The popup starts hidden, so visibilityState should be 'hidden'
       // (may not work in all environments, so we check the preload bridge exists)
       const hasCtrlC = await popupPage.evaluate(() =>
@@ -137,7 +137,7 @@ describe('CtrlC Electron App (E2E)', () => {
       );
 
       // After show, the popup should be visible
-      const isVisible = await popupPage.evaluate(() =>
+      await popupPage.evaluate(() =>
         document.visibilityState
       );
       // Note: visibilityState may vary (visible vs hidden) depending on
