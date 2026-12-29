@@ -46,6 +46,7 @@ export class HotkeyManager extends EventEmitter {
       process.platform === 'linux' &&
       (!!process.env.WAYLAND_DISPLAY || process.env.XDG_SESSION_TYPE === 'wayland');
     if (waylandSession) {
+      // eslint-disable-next-line no-console -- status line, kept on stdout (CtrlC-v1j)
       console.log(
         `[CtrlC] Wayland session detected — delegating hotkey "${normalizedHotkey}" to the desktop environment.`,
       );
@@ -76,6 +77,7 @@ export class HotkeyManager extends EventEmitter {
             : ' It may conflict with another application.'),
       );
     } else {
+      // eslint-disable-next-line no-console -- status line, kept on stdout (CtrlC-v1j)
       console.log(`[CtrlC] Global hotkey registered: ${normalizedHotkey}`);
     }
     // Defer the event so listeners attached right after construction (in

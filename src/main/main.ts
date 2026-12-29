@@ -90,6 +90,7 @@ if (!isTeardown && !app.requestSingleInstanceLock()) {
   process.exit(0);
 }
 app.on('second-instance', (_event, argv) => {
+  // eslint-disable-next-line no-console -- status line, kept on stdout (CtrlC-v1j)
   console.log('[CtrlC] second-instance:', argv.join(' '));
   // A compositor-level shortcut can run `ctrlc --show-popup`; that launches a
   // second instance, which we intercept here to open the popup. This is the
@@ -398,6 +399,7 @@ if (!isTeardown) void app.whenReady().then(async () => {
   // Detect Windows elevation state
   elevated = await isElevated();
   if (elevated) {
+    // eslint-disable-next-line no-console -- status line, kept on stdout (CtrlC-v1j)
     console.log('[CtrlC] Running with administrator privileges — paste works in elevated windows');
   }
   if (process.platform === 'win32' && !isTeardown) {
@@ -518,6 +520,7 @@ if (!isTeardown) void app.whenReady().then(async () => {
       hotkey: config.hotkey,
     }).then((result) => {
       if (result.ok) {
+        // eslint-disable-next-line no-console -- status line, kept on stdout (CtrlC-v1j)
         console.log(`[CtrlC] ${result.message}`);
         if (result.conflict) {
           console.warn(

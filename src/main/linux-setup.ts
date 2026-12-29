@@ -79,6 +79,7 @@ export async function ensureYdotoold(): Promise<void> {
     await execFileAsync('systemctl', ['--user', 'enable', '--now', YDOTOOLD_UNIT], {
       timeout: 10000,
     });
+    // eslint-disable-next-line no-console -- status line, kept on stdout (CtrlC-v1j)
     console.log('[LinuxSetup] ydotoold user service enabled (paste injection)');
   } catch (err) {
     console.warn('[LinuxSetup] Could not enable ydotoold:', (err as Error).message);
@@ -116,5 +117,6 @@ export async function teardownLinuxIntegration(dataDir: string): Promise<void> {
     if (fs.existsSync(helper)) fs.unlinkSync(helper);
   } catch { /* best-effort */ }
 
+  // eslint-disable-next-line no-console -- status line, kept on stdout (CtrlC-v1j)
   console.log('[LinuxSetup] Teardown complete (clipboard history in ~/.CtrlC was kept)');
 }

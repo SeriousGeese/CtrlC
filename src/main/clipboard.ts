@@ -197,6 +197,7 @@ export class ClipboardCapture {
 
     this.waylandWatcher = watcher;
     this.watcherStartedAt = Date.now();
+    // eslint-disable-next-line no-console -- status line, kept on stdout (CtrlC-v1j)
     console.log('[ClipboardCapture] Watching Wayland clipboard via wl-paste');
     return true;
   }
